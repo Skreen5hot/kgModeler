@@ -1,0 +1,1737 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RDF Knowledge Graph Modeler</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            background-color: #f4f4f4;
+            color: #333;
+            /* Prevent body scrolling */
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            /* Reduced padding */
+            text-align: center;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            flex-shrink: 0;
+            /* Don't shrink */
+        }
+
+        h1,
+        h2 {
+            color: #333;
+            margin-top: 0;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+        }
+
+        h1 {
+            font-size: 1.8em;
+            margin: 0;
+            padding: 0;
+            border: 0;
+        }
+
+        h2 {
+            font-size: 1.2em;
+        }
+
+        /* === NEW: Main Layout === */
+        .container-row {
+            display: flex;
+            flex-direction: row;
+            flex-grow: 1;
+            /* Take remaining height */
+            overflow: hidden;
+            /* Prevent scrolling */
+        }
+
+        .container-column {
+            display: flex;
+            flex-direction: column;
+            flex-grow: 1;
+            overflow: auto;
+            padding: 20px 30px 20px 20px;
+            gap: 20px;
+        }
+
+        .palette {
+            flex: 0 0 250px;
+            padding: 15px;
+            background-color: white;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            overflow-y: auto;
+            height: 100%;
+        }
+
+        /* === Canvas === */
+        /* This is the main container for the H2 and the window */
+        .canvas-area {
+            flex: 1 1 60%;
+            display: flex;
+            flex-direction: column;
+            min-height: calc(100vh - 190px);
+        }
+
+        .canvas-area h2 {
+            flex-shrink: 0;
+            /* Don't shrink H2 */
+            /* All other H2 styles are fine */
+        }
+
+        /* NEW: This is the visible "window" */
+        .canvas-window {
+            flex-grow: 1;
+            /* Fill available space */
+            border: 2px dashed #ccc;
+            position: relative;
+            background-color: white;
+            border-radius: 8px;
+            overflow: hidden;
+            /* This is the "window" */
+        }
+
+        /* NEW: This is the "world" that pans/zooms */
+        .canvas-viewport {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform-origin: 0 0;
+            /* Makes zoom math easier */
+            cursor: grab;
+        }
+
+        .canvas-viewport.panning {
+            cursor: grabbing;
+        }
+
+        /* The placeholder is now inside the viewport */
+        .placeholder {
+            position: absolute;
+            top: 150px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #888;
+            font-style: italic;
+            z-index: 0;
+            pointer-events: none;
+            /* Don't intercept clicks */
+        }
+
+        .canvas-area .placeholder {
+            color: #888;
+            text-align: center;
+            padding-top: 150px;
+            font-style: italic;
+        }
+
+        /* === NEW: Output Areas === */
+        .output-area {
+            flex: 1 1 40%;
+            /* Take 40% of vertical space */
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            overflow: auto;
+            /* Contained scrolling */
+            min-height: calc(100vh - 190px);
+        }
+
+        .output-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .output-header h2 {
+            margin: 0;
+            padding-bottom: 0;
+            border: 0;
+        }
+
+        pre {
+            background-color: #f0f0f0;
+            border: 1px solid #ddd;
+            padding: 10px;
+            min-height: 100px;
+            overflow: auto;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.9em;
+            white-space: pre-wrap;
+        }
+
+        #turtleOutput {
+            flex-grow: 1;
+            overflow: auto;
+            margin-top: 15px;
+            border: 1px solid #ddd;
+            padding: 10px;
+            background-color: #f9f9f9;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.9em;
+            white-space: pre;
+            resize: none;
+        }
+
+
+        /* === Sidebar Styles === */
+        .draggable-item {
+            background-color: #e0e0e0;
+            border: 1px solid #ccc;
+            padding: 8px 12px;
+            margin-bottom: 10px;
+            cursor: grab;
+            border-radius: 4px;
+            text-align: center;
+        }
+
+        .draggable-item:hover {
+            background-color: #d0d0d0;
+        }
+
+        .file-upload-label {
+            display: block;
+            background-color: #007bff;
+            color: white;
+            padding: 10px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 0.9em;
+        }
+
+        .file-upload-label:hover {
+            background-color: #0056b3;
+        }
+
+        #fileUploader {
+            display: none;
+        }
+
+        .ontology-section {
+            margin-bottom: 15px;
+        }
+
+        .ontology-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+
+        .ontology-header h3 {
+            margin: 0;
+            font-size: 1.1em;
+        }
+
+        .add-btn {
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            line-height: 24px;
+        }
+
+        .add-btn:hover {
+            background-color: #218838;
+        }
+
+        .ontology-list {
+            list-style-type: none;
+            padding-left: 0;
+            margin: 0;
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid #eee;
+            border-radius: 4px;
+        }
+
+        .ontology-list li {
+            padding: 6px 10px;
+            font-size: 0.9em;
+            border-bottom: 1px solid #eee;
+        }
+
+        .ontology-list li:last-child {
+            border-bottom: none;
+        }
+
+        .ontology-list li .iri {
+            display: block;
+            font-size: 0.85em;
+            color: #555;
+            word-break: break-all;
+        }
+
+        /* === Canvas Element Styles === */
+        .canvas-element {
+            position: absolute;
+            background-color: #b3e0ff;
+            border: 1px solid #66b3ff;
+            padding: 10px 15px;
+            border-radius: 8px;
+            cursor: move;
+            min-width: 150px;
+            text-align: left;
+            z-index: 10;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .canvas-element.selected {
+            border: 2px solid #ff4500;
+        }
+
+        .canvas-element .label {
+            font-weight: bold;
+            display: block;
+            margin-bottom: 5px;
+            border-bottom: 1px solid #99cfff;
+            padding-bottom: 5px;
+        }
+
+        .canvas-element .info {
+            font-size: 0.9em;
+            color: #333;
+            line-height: 1.4;
+        }
+
+        .canvas-element .info .key {
+            font-weight: 600;
+        }
+
+        .canvas-element .iri {
+            font-size: 0.8em;
+            color: #555;
+            word-break: break-all;
+            margin-top: 5px;
+        }
+
+        .canvas-element .element-actions {
+            margin-top: 8px;
+            border-top: 1px solid #99cfff;
+            padding-top: 8px;
+            text-align: right;
+        }
+
+        .canvas-element .element-actions button {
+            background: none;
+            border: none;
+            color: #007bff;
+            cursor: pointer;
+            font-size: 0.9em;
+            margin: 0 3px;
+            padding: 0;
+        }
+
+        .canvas-element .element-actions button:hover {
+            text-decoration: underline;
+        }
+
+        .connector {
+            position: absolute;
+            top: 50%;
+            right: -8px;
+            width: 16px;
+            height: 16px;
+            background-color: #007bff;
+            border: 2px solid white;
+            border-radius: 50%;
+            cursor: crosshair;
+            transform: translateY(-50%);
+            z-index: 11;
+        }
+
+        .connector:hover {
+            background-color: #0056b3;
+        }
+
+        /* === SVG Styles === */
+        .svg-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            /* NEW: Stop SVG from intercepting pan clicks */
+            pointer-events: none;
+        }
+
+        .svg-canvas .connection-line {
+            stroke: #555;
+            stroke-width: 3px;
+            fill: none;
+        }
+
+        /* Make hitboxes clickable again */
+        .svg-canvas .connection-hitbox {
+            pointer-events: all;
+            /* Re-enable pointer for hitboxes */
+            stroke: transparent;
+            stroke-width: 12px;
+            fill: none;
+            cursor: pointer;
+        }
+
+        .svg-canvas .connection-line.hovered {
+            stroke: #007bff;
+            stroke-width: 5px;
+        }
+
+        .temp-connection-line {
+            stroke: #007bff;
+            stroke-width: 3px;
+            stroke-dasharray: 5, 5;
+            fill: none;
+        }
+
+        /* === Modal Styling === */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0, 0, 0, 0.4);
+        }
+
+        .modal-content {
+            background-color: #fefefe;
+            margin: 10% auto;
+            padding: 20px;
+            border: 1px solid #888;
+            width: 80%;
+            max-width: 500px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+            position: relative;
+        }
+
+        .close-button {
+            color: #aaa;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+            position: absolute;
+            top: 10px;
+            right: 20px;
+            cursor: pointer;
+        }
+
+        .close-button:hover,
+        .close-button:focus {
+            color: black;
+            text-decoration: none;
+        }
+
+        .modal-content label {
+            display: block;
+            margin-top: 10px;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        .modal-content input[type="text"],
+        .modal-content select {
+            width: calc(100% - 22px);
+            padding: 10px;
+            margin-bottom: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+
+        #tboxFullIRI {
+            background-color: #eee;
+        }
+
+        .modal-hr {
+            margin: 20px 0;
+            border: none;
+            border-top: 1px solid #eee;
+        }
+
+        .modal-actions {
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .modal-actions button {
+            padding: 8px 12px;
+            font-size: 0.9em;
+            margin-top: 0;
+        }
+
+        /* === Button Styles === */
+        button,
+        #saveProperties,
+        #saveConnection,
+        #saveTboxItem {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1em;
+        }
+
+        button:hover,
+        #saveProperties:hover,
+        #saveConnection:hover,
+        #saveTboxItem:hover {
+            background-color: #0056b3;
+        }
+
+        .btn-secondary {
+            background-color: #6c757d;
+        }
+
+        .btn-secondary:hover {
+            background-color: #5a6268;
+        }
+
+        .btn-danger {
+            background-color: #dc3545;
+        }
+
+        .btn-danger:hover {
+            background-color: #c82333;
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/n3@1.17.3/browser/n3.min.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+    <script>
+        mermaid.initialize({ 
+            startOnLoad: true,
+            securityLevel: 'loose' // Allows click callbacks
+        });
+    </script>
+</head>
+
+<body>
+    <div class="header">
+        <h1>RDF Knowledge Graph Modeler</h1>
+        <p>Define your TBox in the sidebar. Build your ABox on the canvas.</p>
+    </div>
+
+    <div class="container-row">
+        <div class="palette">
+            <h2>Toolbox</h2>
+            <div class="draggable-item" data-type="instance" draggable="true">Instance</div>
+
+            <hr>
+            <label for="fileUploader" class="file-upload-label">Upload .ttl file</label>
+            <input type="file" id="fileUploader" accept=".ttl,.turtle">
+            <button id="clearCanvas" class="btn-danger">Clear All</button>
+            <hr>
+
+            <h2>Ontology (TBox)</h2>
+
+            <div class="ontology-section">
+                <div class="ontology-header">
+                    <h3>Classes</h3>
+                    <button id="addClassBtn" class="add-btn">+</button>
+                </div>
+                <ul id="classList" class="ontology-list"></ul>
+            </div>
+
+            <div class="ontology-section">
+                <div class="ontology-header">
+                    <h3>Object Properties</h3>
+                    <button id="addPropertyBtn" class="add-btn">+</button>
+                </div>
+                <ul id="propertyList" class="ontology-list"></ul>
+            </div>
+        </div>
+
+        <div class="container-column">
+            <div class="canvas-area" id="canvas-container">
+                <h2>Instance Graph (ABox)</h2>
+
+                <div class="canvas-window" id="canvasWindow">
+
+                    <div class="canvas-viewport" id="canvasViewport">
+                        <svg id="svgCanvas" class="svg-canvas"></svg>
+                        <p class="placeholder" id="placeholder">Drag an "Instance" here to start.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="output-area" id="mermaid-area">
+                <div class="output-header">
+                    <h2>Mermaid Output</h2>
+                    <!-- delete <button id="renderMermaid">Render Diagram</button> -->
+                </div>
+                <pre><code id="mermaidCode">graph TD;</code></pre>
+                <div class="mermaid" id="mermaidRenderArea">
+                    graph TD;
+                </div>
+            </div>
+
+            <div class="output-area" id="turtle-area">
+                <div class="output-header">
+                    <h2>Turtle (.ttl) Output</h2>
+                    <div>
+                        <button id="generateTurtleBtn">Generate Turtle</button>
+                        <button id="downloadTurtleBtn" class="btn-secondary" style="display:none;">Download .ttl</button>
+                    </div>
+                </div>
+                <textarea id="turtleOutput" readonly placeholder="Click 'Generate Turtle' to see output..."></textarea>
+            </div>
+        </div>
+    </div>
+
+    <div id="elementModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button">&times;</span>
+            <h2>Edit Instance</h2>
+            <label for="elementLabel">Label:</label>
+            <input type="text" id="elementLabel" placeholder="e.g., johnDoe">
+            <label for="elementIRI">IRI:</label>
+            <input type="text" id="elementIRI" placeholder="e.g., http://example.com/data/johnDoe1">
+            <label for="elementClassType">Type (Class):</label>
+            <select id="elementClassType"></select>
+            <button id="saveProperties">Save</button>
+        </div>
+    </div>
+
+    <div id="connectionModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button">&times;</span>
+            <h2>Edit Connection Property</h2>
+            <label for="connectionPropertyType">Property (Type):</label>
+            <select id="connectionPropertyType"></select>
+            <button id="saveConnection">Save Connection</button>
+            <hr class="modal-hr">
+            <div class="modal-actions">
+                <button id="reverseConnection" class="btn-secondary">Reverse Direction</button>
+                <button id="deleteConnection" class="btn-danger">Delete Relation</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="tboxModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button">&times;</span>
+            <h2 id="tboxModalTitle">Create New Class</h2>
+
+            <label for="tboxLabel">Label (e.g., "Person"):</label>
+            <input type="text" id="tboxLabel" placeholder="Person">
+
+            <label for="tboxBaseIRI">Base IRI (e.g., "http://example.com/ontology/"):</label>
+            <input type="text" id="tboxBaseIRI" placeholder="http://example.com/ontology/">
+
+            <label for="tboxPrefix">Prefix (e.g., "ex"):</label>
+            <input type="text" id="tboxPrefix" placeholder="ex">
+
+            <label for="tboxSuffix">IRI Suffix (e.g., "Person"):</label>
+            <input type="text" id="tboxSuffix" placeholder="Person">
+
+            <label for="tboxFullIRI">Full IRI (Read-only):</label>
+            <input type="text" id="tboxFullIRI" readonly>
+
+            <button id="saveTboxItem">Save</button>
+        </div>
+    </div>
+    <script>
+        // script.js
+
+// --- Global Data Stores ---
+let ontologyClasses = [];     // TBox: { label, iri }
+let ontologyProperties = [];  // TBox: { label, iri }
+let elementsOnCanvas = [];    // ABox: Instance data
+let elementCounter = 0;
+
+let scale = 1;
+let translateX = 0;
+let translateY = 0;
+let isPanning = false;
+
+// --- NEW: Prefix Management ---
+// Map<BaseIRI, Prefix> e.g. <"http://example.com/onto/", "ex">
+let prefixMap = new Map(); 
+// Map<Prefix, BaseIRI> e.g. <"owl", "http://www.w3.org/2002/07/owl#">
+const defaultPrefixes = new Map([
+    ['owl', 'http://www.w3.org/2002/07/owl#'],
+    ['rdf', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'],
+    ['rdfs', 'http://www.w3.org/2000/01/rdf-schema#'],
+    ['xsd', 'http://www.w3.org/2001/XMLSchema#'],
+    ['foaf', 'http://xmlns.com/foaf/0.1/'],
+    ['skos', 'http://www.w3.org/2004/02/skos/core#']
+]);
+
+// --- State Variables ---
+let selectedElement = null;
+let currentConnection = null;
+let currentTboxType = 'class'; // 'class' or 'property'
+
+// --- RDF/N3 Constants ---
+const { DataFactory, Parser } = N3;
+const { namedNode, literal, blankNode, quad } = DataFactory;
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
+const RDFS_CLASS = 'http://www.w3.org/2000/01/rdf-schema#Class';
+const OWL_CLASS = 'http://www.w3.org/2002/07/owl#Class';
+const OWL_OBJECT_PROPERTY = 'http://www.w3.org/2002/07/owl#ObjectProperty';
+
+// --- DOM Element References ---
+const paletteItems = document.querySelectorAll('.draggable-item');
+const canvas = document.getElementById('canvas');
+const canvasWindow = document.getElementById('canvasWindow'); // NEW
+const canvasViewport = document.getElementById('canvasViewport'); // NEW
+const svgCanvas = document.getElementById('svgCanvas');
+
+const mermaidCodeOutput = document.getElementById('mermaidCode');
+//delete const renderMermaidButton = document.getElementById('renderMermaid');
+const mermaidRenderArea = document.getElementById('mermaidRenderArea');
+const clearCanvasButton = document.getElementById('clearCanvas');
+let placeholderText = document.getElementById('placeholder'); // NEW
+
+// Sidebar
+const classList = document.getElementById('classList');
+const propertyList = document.getElementById('propertyList');
+const addClassBtn = document.getElementById('addClassBtn');
+const addPropertyBtn = document.getElementById('addPropertyBtn');
+const fileUploader = document.getElementById('fileUploader');
+
+// Instance Modal
+const elementModal = document.getElementById('elementModal');
+const elementModalClose = elementModal.querySelector('.close-button');
+const elementIRIInput = document.getElementById('elementIRI');
+const elementLabelInput = document.getElementById('elementLabel');
+const elementClassSelect = document.getElementById('elementClassType');
+const savePropertiesButton = document.getElementById('saveProperties');
+
+// Connection Modal
+const connectionModal = document.getElementById('connectionModal');
+const connectionModalClose = connectionModal.querySelector('.close-button');
+const connectionPropertySelect = document.getElementById('connectionPropertyType');
+const saveConnectionButton = document.getElementById('saveConnection');
+const reverseConnectionButton = document.getElementById('reverseConnection');
+const deleteConnectionButton = document.getElementById('deleteConnection');
+
+// NEW: TBox Modal
+const tboxModal = document.getElementById('tboxModal');
+const tboxModalClose = tboxModal.querySelector('.close-button');
+const tboxModalTitle = document.getElementById('tboxModalTitle');
+const tboxLabel = document.getElementById('tboxLabel');
+const tboxBaseIRI = document.getElementById('tboxBaseIRI');
+const tboxPrefix = document.getElementById('tboxPrefix');
+const tboxSuffix = document.getElementById('tboxSuffix');
+const tboxFullIRI = document.getElementById('tboxFullIRI');
+const saveTboxItem = document.getElementById('saveTboxItem');
+
+// NEW: Turtle Output
+const generateTurtleBtn = document.getElementById('generateTurtleBtn');
+const downloadTurtleBtn = document.getElementById('downloadTurtleBtn');
+const turtleOutput = document.getElementById('turtleOutput');
+
+// =================================================================
+// --- SIDEBAR & TBOX LOGIC (REWRITTEN) ---
+// =================================================================
+
+function openTboxModal(type) {
+    currentTboxType = type;
+    // Reset form
+    tboxLabel.value = '';
+    tboxBaseIRI.value = '';
+    tboxPrefix.value = '';
+    tboxSuffix.value = '';
+    tboxFullIRI.value = '';
+
+    if (type === 'class') {
+        tboxModalTitle.textContent = 'Create New Class';
+        tboxLabel.placeholder = 'Person';
+        tboxSuffix.placeholder = 'Person';
+    } else {
+        tboxModalTitle.textContent = 'Create New Object Property';
+        tboxLabel.placeholder = 'knows';
+        tboxSuffix.placeholder = 'knows';
+    }
+    tboxModal.style.display = 'block';
+}
+
+function updateFullIRI() {
+    const base = tboxBaseIRI.value.endsWith('/') || tboxBaseIRI.value.endsWith('#') ? tboxBaseIRI.value : tboxBaseIRI.value + '/';
+    tboxFullIRI.value = base + tboxSuffix.value;
+}
+
+function checkPrefix() {
+    const base = tboxBaseIRI.value;
+    if (prefixMap.has(base)) {
+        tboxPrefix.value = prefixMap.get(base);
+    }
+}
+
+function updatePrefixMap() {
+    const base = tboxBaseIRI.value;
+    const prefix = tboxPrefix.value;
+    if (base && prefix) {
+        // This handles the propagation rule:
+        // Set this base to this prefix, overwriting any old one
+        prefixMap.set(base, prefix);
+    }
+}
+
+function saveTboxItemLogic() {
+    const label = tboxLabel.value;
+    const iri = tboxFullIRI.value;
+    const base = tboxBaseIRI.value;
+    const prefix = tboxPrefix.value;
+
+    if (!label || !iri || !base || !prefix) {
+        alert("Please fill in all fields: Label, Base IRI, Prefix, and Suffix.");
+        return;
+    }
+
+    // Save/update the prefix mapping
+    prefixMap.set(base, prefix);
+
+    // Add to the correct ontology list
+    if (currentTboxType === 'class') {
+        if (ontologyClasses.find(c => c.iri === iri)) {
+            alert("A Class with this IRI already exists."); return;
+        }
+        ontologyClasses.push({ label, iri });
+    } else {
+        if (ontologyProperties.find(p => p.iri === iri)) {
+            alert("A Property with this IRI already exists."); return;
+        }
+        ontologyProperties.push({ label, iri });
+    }
+    
+    updateSidebar();
+    closeTboxModal();
+}
+
+function closeTboxModal() {
+    tboxModal.style.display = 'none';
+}
+
+function updateSidebar() {
+    // Clear lists
+    classList.innerHTML = '';
+    propertyList.innerHTML = '';
+
+    // Populate Classes
+    ontologyClasses.sort((a, b) => a.label.localeCompare(b.label));
+    ontologyClasses.forEach(c => {
+        const li = document.createElement('li');
+        li.innerHTML = `${c.label} <span class="iri">${c.iri}</span>`;
+        classList.appendChild(li);
+    });
+
+    // Populate Properties
+    ontologyProperties.sort((a, b) => a.label.localeCompare(b.label));
+    ontologyProperties.forEach(p => {
+        const li = document.createElement('li');
+        li.innerHTML = `${p.label} <span class="iri">${p.iri}</span>`;
+        propertyList.appendChild(li);
+    });
+}
+
+
+// =================================================================
+// --- CANVAS & INSTANCE (ABOX) LOGIC ---
+// =================================================================
+// (This section is unchanged: drag/drop, createElementOnCanvas, 
+//  renderElement, makeCanvasElementDraggable, selectElement, deleteElement)
+
+let draggedItem = null;
+paletteItems.forEach(item => {
+    item.addEventListener('dragstart', (e) => {
+        if (e.target.dataset.type === 'instance') {
+            draggedItem = e.target;
+        } else {
+            e.preventDefault();
+        }
+    });
+});
+
+function createElementOnCanvas(x, y) { // x, y are now WORLD coords
+    elementCounter++;
+    const id = `rdfInstance${elementCounter}`;
+    const initialLabel = `instance${elementCounter}`;
+    const initialIRI = `http://example.com/data/${initialLabel}`;
+
+    if (placeholderText) {
+        placeholderText.style.display = 'none';
+    }
+
+    const newElementData = {
+        id: id,
+        type: 'instance', 
+        label: initialLabel,
+        iri: initialIRI,
+        classLabel: null, 
+        classIri: null,  
+        x: x, // Use world x directly
+        y: y, // Use world y directly
+        connections: []
+    };
+    elementsOnCanvas.push(newElementData);
+    renderElement(newElementData);
+    
+    selectedElement = newElementData;
+    openModal(newElementData);
+}
+
+function renderElement(elementData) {
+    let el = document.querySelector(`.canvas-element[data-id="${elementData.id}"]`);
+    if (!el) {
+        el = document.createElement('div');
+        el.classList.add('canvas-element');
+        el.dataset.id = elementData.id;
+        el.dataset.type = elementData.type;
+        canvasViewport.appendChild(el); // <-- CRITICAL: Append to viewport
+    }
+        el.style.left = `${elementData.x}px`;
+    el.style.top = `${elementData.y}px`;
+    const typeLabel = elementData.classLabel || '(No Type)';
+    el.innerHTML = `
+        <span class="label">${elementData.label}</span>
+        <div class="info">
+            <span class="key">Type:</span> ${typeLabel}
+        </div>
+        <span class="iri">${elementData.iri}</span>
+        <div class="element-actions">
+            <button class="edit-btn">Edit</button>
+            <button class="delete-btn">Delete</button>
+        </div>
+        <div class="connector"></div>
+    `;
+    makeCanvasElementDraggable(el, elementData);
+    el.querySelector('.edit-btn').addEventListener('click', (e) => {
+        e.stopPropagation(); selectedElement = elementData; openModal(elementData);
+    });
+    el.querySelector('.delete-btn').addEventListener('click', (e) => {
+        e.stopPropagation(); deleteElement(elementData.id);
+    });
+    el.querySelector('.connector').addEventListener('mousedown', (e) => {
+        e.stopPropagation(); startDrawingConnection(elementData, el, e);
+    });
+el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!connectionSourceEl) { // <-- This is the fix
+            selectElement(elementData);
+        }
+    });
+}
+function makeCanvasElementDraggable(el, elementData) {
+    let isDragging = false, offsetX, offsetY;
+    el.addEventListener('mousedown', (e) => {
+        if (e.target.classList.contains('connector')) return;
+        if (isDrawingConnection) return; // Don't drag if connecting
+
+        isDragging = true; 
+        selectElement(elementData);
+        el.style.cursor = 'grabbing'; 
+        el.style.zIndex = 20;
+    });
+
+    // Listen on the WINDOW now
+    canvasWindow.addEventListener('mousemove', (e) => { 
+        if (!isDragging) return;
+        
+        // Scale mouse movement by the current zoom level
+        elementData.x += e.movementX / scale;
+        elementData.y += e.movementY / scale;
+        
+        el.style.left = `${elementData.x}px`;
+        el.style.top = `${elementData.y}px`;
+        updateConnectionsForElement(elementData.id);
+    });
+
+    // Listen on the WINDOW now
+    canvasWindow.addEventListener('mouseup', () => { 
+        if (isDragging) {
+            isDragging = false; 
+            el.style.cursor = 'move'; 
+            el.style.zIndex = 10;
+            updateMermaidCode();
+        }
+    });
+}
+function selectElement(elementData) {
+    document.querySelectorAll('.canvas-element.selected').forEach(el => el.classList.remove('selected'));
+    const el = document.querySelector(`.canvas-element[data-id="${elementData.id}"]`);
+    if (el) el.classList.add('selected');
+    selectedElement = elementData;
+}
+function deleteElement(idToDelete) {
+    elementsOnCanvas = elementsOnCanvas.filter(e => e.id !== idToDelete);
+    elementsOnCanvas.forEach(el => {
+        el.connections = el.connections.filter(conn => conn.targetId !== idToDelete);
+    });
+    const elInDOM = document.querySelector(`.canvas-element[data-id="${idToDelete}"]`);
+    if (elInDOM) elInDOM.remove();
+    if (elementsOnCanvas.length === 0) placeholderText.style.display = 'block';
+    renderConnections();
+    updateMermaidCode();
+}
+
+// =================================================================
+// --- CANVAS CONNECTION LOGIC (SVG) ---
+// =================================================================
+// (This section is unchanged: start/draw/stop/cancel connection, 
+//  addConnection, renderConnections, updateConnectionsForElement,
+//  getElementCenter, getOptimalSide, getPortPosition, 
+//  openConnModal, saveConnectionProperties, reverseConnection, deleteConnection)
+
+let isDrawingConnection = false, connectionSourceEl = null, tempConnectionLine = null;
+function startDrawingConnection(elementData, elementDom, e) {
+    e.stopPropagation(); // Prevent canvas pan
+    isDrawingConnection = true;
+    connectionSourceEl = elementData;
+
+    const startPos = getPortPosition(elementData, getOptimalSide(0, 0), 0); // Approx
+    const { x, y } = getScreenToWorldCoords(e.clientX, e.clientY); // World coords
+
+    tempConnectionLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    tempConnectionLine.setAttribute('x1', startPos.x);
+    tempConnectionLine.setAttribute('y1', startPos.y);
+    tempConnectionLine.setAttribute('x2', x);
+    tempConnectionLine.setAttribute('y2', y);
+    tempConnectionLine.setAttribute('class', 'temp-connection-line');
+    
+    // IMPORTANT: Append to svgCanvas, not viewport
+    svgCanvas.appendChild(tempConnectionLine); 
+
+    canvasWindow.addEventListener('mousemove', drawConnectionLine);
+    canvasWindow.addEventListener('mouseup', stopDrawingConnection);
+    canvasWindow.addEventListener('mouseleave', cancelDrawingConnection);
+}
+
+function drawConnectionLine(e) {
+    if (!isDrawingConnection || !tempConnectionLine) return;
+    const { x, y } = getScreenToWorldCoords(e.clientX, e.clientY); // World coords
+    tempConnectionLine.setAttribute('x2', x);
+    tempConnectionLine.setAttribute('y2', y);
+}
+
+function stopDrawingConnection(e) {
+    if (!isDrawingConnection) return;
+    
+    if (tempConnectionLine) {
+        tempConnectionLine.remove();
+        tempConnectionLine = null;
+    }
+    
+    // Check if mouse is over a valid target element
+    const targetDom = e.target.closest('.canvas-element');
+    if (targetDom && targetDom.dataset.id !== connectionSourceEl.id) {
+        const targetData = elementsOnCanvas.find(el => el.id === targetDom.dataset.id);
+        if (targetData) {
+            addConnection(connectionSourceEl.id, targetData.id);
+        }
+    }
+    
+    cancelDrawingConnection();
+}
+
+function cancelDrawingConnection() {
+    isDrawingConnection = false; 
+    connectionSourceEl = null;
+    if (tempConnectionLine) {
+        tempConnectionLine.remove();
+        tempConnectionLine = null;
+    }
+    canvasWindow.removeEventListener('mousemove', drawConnectionLine);
+    canvasWindow.removeEventListener('mouseup', stopDrawingConnection);
+    canvasWindow.removeEventListener('mouseleave', cancelDrawingConnection);
+}
+function addConnection(sourceId, targetId) {
+    const sourceElement = elementsOnCanvas.find(e => e.id === sourceId);
+    if (!sourceElement) return;
+    const existing = sourceElement.connections.find(c => c.targetId === targetId);
+    if (existing) { alert("A connection to this element already exists."); return; }
+    sourceElement.connections.push({ targetId: targetId, propertyLabel: "Click to Edit", propertyIri: null });
+    renderConnections(); updateMermaidCode();
+}
+function renderConnections() {
+    svgCanvas.innerHTML = '';
+    const portCounts = new Map();
+    elementsOnCanvas.forEach(sourceEl => {
+        sourceEl.connections.forEach(conn => {
+            const targetEl = elementsOnCanvas.find(el => el.id === conn.targetId);
+            if (targetEl) {
+                const sourceCenter = getElementCenter(sourceEl), targetCenter = getElementCenter(targetEl);
+                const dx = targetCenter.x - sourceCenter.x, dy = targetCenter.y - sourceCenter.y;
+                const sourceSide = getOptimalSide(dx, dy), targetSide = getOptimalSide(-dx, -dy);
+                const sourceKey = `${sourceEl.id}-${sourceSide}`, sourceIndex = portCounts.get(sourceKey) || 0;
+                portCounts.set(sourceKey, sourceIndex + 1);
+                const sourcePos = getPortPosition(sourceEl, sourceSide, sourceIndex);
+                const targetKey = `${targetEl.id}-${targetSide}`, targetIndex = portCounts.get(targetKey) || 0;
+                portCounts.set(targetKey, targetIndex + 1);
+                const targetPos = getPortPosition(targetEl, targetSide, targetIndex);
+                const pathData = `M ${sourcePos.x} ${sourcePos.y} L ${targetPos.x} ${targetPos.y}`;
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                line.setAttribute('d', pathData); line.setAttribute('class', 'connection-line');
+                svgCanvas.appendChild(line);
+                const hitbox = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                hitbox.setAttribute('d', pathData); hitbox.setAttribute('class', 'connection-hitbox');
+                hitbox.addEventListener('click', () => openConnModal(sourceEl.id, targetEl.id));
+                hitbox.addEventListener('mouseover', () => line.classList.add('hovered'));
+                hitbox.addEventListener('mouseout', () => line.classList.remove('hovered'));
+                svgCanvas.appendChild(hitbox);
+            }
+        });
+    });
+}
+function updateConnectionsForElement(elementId) { renderConnections(); }
+function getElementCenter(elementData) {
+    const el = document.querySelector(`.canvas-element[data-id="${elementData.id}"]`);
+    if (!el) return { x: 0, y: 0 };
+    return { x: elementData.x + (el.offsetWidth / 2), y: elementData.y + (el.offsetHeight / 2) };
+}
+function getOptimalSide(dx, dy) {
+    if (Math.abs(dx) > Math.abs(dy)) { return (dx > 0) ? 'right' : 'left'; }
+    else { return (dy > 0) ? 'bottom' : 'top'; }
+}
+function getPortPosition(elementData, side, index) {
+    const el = document.querySelector(`.canvas-element[data-id="${elementData.id}"]`);
+    if (!el) return { x: 0, y: 0 };
+    const baseX = elementData.x, baseY = elementData.y, width = el.offsetWidth, height = el.offsetHeight;
+    const portSpacing = 15, edgeMargin = 20;
+    let maxDimension = (side === 'top' || side === 'bottom') ? width - (edgeMargin * 2) : height - (edgeMargin * 2);
+    const maxPorts = Math.max(1, Math.floor(maxDimension / portSpacing));
+    const offset = edgeMargin + ((index * portSpacing) % (portSpacing * maxPorts));
+    switch (side) {
+        case 'top': return { x: baseX + offset, y: baseY };
+        case 'bottom': return { x: baseX + offset, y: baseY + height };
+        case 'left': return { x: baseX, y: baseY + offset };
+        case 'right': default: return { x: baseX + width, y: baseY + offset };
+    }
+}
+function openConnModal(sourceId, targetId) {
+    const sourceElement = elementsOnCanvas.find(e => e.id === sourceId);
+    if (!sourceElement) return;
+    const connection = sourceElement.connections.find(c => c.targetId === targetId);
+    if (!connection) return;
+    currentConnection = { sourceId, targetId, connection };
+    connectionPropertySelect.innerHTML = '<option value="">-- Select an Object Property --</option>';
+    ontologyProperties.forEach(p => {
+        const option = document.createElement('option');
+        option.value = p.iri; option.textContent = p.label;
+        if (p.iri === connection.propertyIri) { option.selected = true; }
+        connectionPropertySelect.appendChild(option);
+    });
+    connectionModal.style.display = 'block';
+}
+function closeConnectionModal() {
+    connectionModal.style.display = 'none';
+    currentConnection = null;
+}
+
+function saveConnectionProperties() {
+    if (!currentConnection) return;
+    const { connection } = currentConnection;
+    const selectedIri = connectionPropertySelect.value;
+    const selectedOption = connectionPropertySelect.querySelector(`option[value="${selectedIri}"]`);
+    connection.propertyIri = selectedIri;
+    connection.propertyLabel = selectedOption ? selectedOption.textContent : "Click to Edit";
+    closeConnectionModal(); renderConnections(); updateMermaidCode();
+}
+function reverseConnection() {
+    if (!currentConnection) return;
+    const { sourceId, targetId, connection } = currentConnection;
+    const sourceElement = elementsOnCanvas.find(e => e.id === sourceId);
+    const targetElement = elementsOnCanvas.find(e => e.id === targetId);
+    if (!sourceElement || !targetElement) return;
+    const reverseExists = targetElement.connections.find(c => c.targetId === sourceId);
+    if (reverseExists) { alert(`A connection from "${targetElement.label}" to "${sourceElement.label}" already exists.`); return; }
+    sourceElement.connections = sourceElement.connections.filter(c => c.targetId !== targetId);
+    targetElement.connections.push({ targetId: sourceId, propertyLabel: connection.propertyLabel, propertyIri: connection.propertyIri });
+    closeConnectionModal(); renderConnections(); updateMermaidCode();
+}
+function deleteConnection() {
+    if (!currentConnection) return;
+    const { sourceId, targetId } = currentConnection;
+    const sourceElement = elementsOnCanvas.find(e => e.id === sourceId);
+    if (!sourceElement) return;
+    sourceElement.connections = sourceElement.connections.filter(c => c.targetId !== targetId);
+    closeConnectionModal(); renderConnections(); updateMermaidCode();
+}
+
+/**
+ * Applies the current pan/zoom transform to the viewport.
+ */
+function updateTransform() {
+    canvasViewport.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+}
+
+/**
+ * Converts mouse screen coordinates to "world" coordinates inside the viewport.
+ */
+function getScreenToWorldCoords(screenX, screenY) {
+    const rect = canvasWindow.getBoundingClientRect();
+    const worldX = (screenX - rect.left - translateX) / scale;
+    const worldY = (screenY - rect.top - translateY) / scale;
+    return { x: worldX, y: worldY };
+}
+
+// =================================================================
+// --- INSTANCE MODAL LOGIC ---
+// =================================================================
+// (This section is unchanged: openModal, closeModal, saveProperties)
+
+function openModal(elementData) {
+    elementIRIInput.value = elementData.iri;
+    elementLabelInput.value = elementData.label;
+    elementClassSelect.innerHTML = '<option value="">-- Select a Class --</option>';
+    ontologyClasses.forEach(c => {
+        const option = document.createElement('option');
+        option.value = c.iri; option.textContent = c.label;
+        if (c.iri === elementData.classIri) { option.selected = true; }
+        elementClassSelect.appendChild(option);
+    });
+    elementModal.style.display = 'block';
+}
+function closeModal() {
+    elementModal.style.display = 'none';
+    selectedElement = null; 
+}
+function saveProperties() {
+    if (!selectedElement) return;
+    selectedElement.iri = elementIRIInput.value;
+    selectedElement.label = elementLabelInput.value;
+    const selectedIri = elementClassSelect.value;
+    const selectedOption = elementClassSelect.querySelector(`option[value="${selectedIri}"]`);
+    selectedElement.classIri = selectedIri;
+    selectedElement.classLabel = selectedOption ? selectedOption.textContent : null;
+    renderElement(selectedElement);
+    updateMermaidCode();
+    closeModal();
+}
+
+
+// =================================================================
+// --- MERMAID, FILE, & TURTLE LOGIC (HEAVILY UPDATED) ---
+// =================================================================
+
+function updateMermaidCode() {
+    if (elementsOnCanvas.length === 0) {
+          mermaidCodeOutput.textContent = 'graph TD;';
+//delete        renderMermaidButton.click();
+        renderMermaidDiagram();
+        return;
+    }
+    let mermaidGraph = 'graph TD\n', definitions = '', links = '';
+    elementsOnCanvas.forEach(el => {
+        const label = `Label: ${el.label}`;
+        const type = `Type: ${el.classLabel || 'N/A'}`;
+        const iri = `IRI: ${el.iri}`;
+        const nodeLabel = `"${label}<br>${type}<br>${iri}"`.replace(/"/g, '&quot;');
+       definitions += `    ${el.id}[${nodeLabel}]\n`;
+    });
+    elementsOnCanvas.forEach(el => {
+       el.connections.forEach(conn => {
+            const targetElement = elementsOnCanvas.find(e => e.id === conn.targetId);
+            if (targetElement) {
+                const connLabel = conn.propertyLabel.replace(/"/g, '&quot;');
+                links += `    ${el.id} -- "${connLabel}" --> ${targetElement.id}\n`;
+            }
+        });
+    });
+mermaidCodeOutput.textContent = (mermaidGraph + definitions + '\n' + links).trim();
+renderMermaidDiagram();
+//delete    renderMermaidButton.click();
+}
+
+async function renderMermaidDiagram() {
+    mermaidRenderArea.textContent = mermaidCodeOutput.textContent;
+    try {
+        const { svg, bindFunctions } = await mermaid.render('mermaidSvgId', mermaidCodeOutput.textContent);
+        mermaidRenderArea.innerHTML = svg;
+        if (bindFunctions) { bindFunctions(mermaidRenderArea); }
+    } catch (error) {
+        mermaidRenderArea.innerHTML = `<p style="color: red;">Error rendering Mermaid diagram: ${error.message}</p>`;
+        console.error("Mermaid render error:", error);
+    }
+}
+
+// --- File Loading ---
+function handleFileLoad(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        const fileContent = e.target.result;
+        if (confirm('This will clear the current canvas and ontology. Are you sure?')) {
+            parseTurtle(fileContent);
+        }
+        event.target.value = null; 
+    };
+    reader.onerror = (e) => alert("Error reading file.");
+    reader.readAsText(file);
+}
+
+function getLocalName(iri) {
+    if (!iri) return 'blank_node';
+    try {
+        const url = new URL(iri);
+        if (url.hash) { return url.hash.substring(1); }
+        return url.pathname.split('/').pop();
+    } catch (e) {
+        return iri.split(/\/|#|:/).pop();
+    }
+}
+
+function parseTurtle(turtleString) {
+    clearAll();
+    const parser = new Parser();
+    const subjects = new Map();
+    const tempClasses = new Map();
+    const tempProperties = new Map();
+
+    function getSubject(iri) {
+        if (!subjects.has(iri)) {
+            subjects.set(iri, { labels: [], types: [], connections: [] });
+        }
+        return subjects.get(iri);
+    }
+
+    try {
+        parser.parse(turtleString, (error, quad, prefixes) => {
+            if (error) {
+                alert("Error parsing Turtle file. Check console for details.");
+                console.error(error);
+                return;
+            }
+            
+            // NEW: Store imported prefixes
+            if(prefixes) {
+                for (const prefix in prefixes) {
+                    prefixMap.set(prefixes[prefix].id, prefix);
+                }
+            }
+
+            if (quad) {
+                const subjIri = quad.subject.id;
+                const predIri = quad.predicate.id;
+                if (quad.object.termType === 'Literal') {
+                    if (predIri === RDFS_LABEL) {
+                        getSubject(subjIri).labels.push(quad.object.value);
+                    }
+                } else if (quad.object.termType === 'NamedNode') {
+                    const objIri = quad.object.id;
+                    if (predIri === RDF_TYPE) {
+                        getSubject(subjIri).types.push(objIri);
+                        if (objIri === RDFS_CLASS || objIri === OWL_CLASS) {
+                            if (!tempClasses.has(subjIri)) tempClasses.set(subjIri, { label: null });
+                        } else if (objIri === OWL_OBJECT_PROPERTY) {
+                            if (!tempProperties.has(subjIri)) tempProperties.set(subjIri, { label: null });
+                        }
+                    } else {
+                        getSubject(subjIri).connections.push({ predIri: predIri, objIri: objIri });
+                    }
+                }
+            } else {
+                // --- Parsing is complete, build the application state ---
+                subjects.forEach((data, iri) => {
+                    const label = data.labels.length > 0 ? data.labels[0] : getLocalName(iri);
+                    if (tempClasses.has(iri)) tempClasses.set(iri, { label: label });
+                    if (tempProperties.has(iri)) tempProperties.set(iri, { label: label });
+                });
+                tempClasses.forEach((data, iri) => {
+                    ontologyClasses.push({ label: data.label || getLocalName(iri), iri });
+                });
+                tempProperties.forEach((data, iri) => {
+                    ontologyProperties.push({ label: data.label || getLocalName(iri), iri });
+                });
+                const iriToInternalId = new Map();
+                subjects.forEach((data, iri) => {
+                    if (!tempClasses.has(iri) && !tempProperties.has(iri)) {
+                        elementCounter++;
+                        const id = `rdfInstance${elementCounter}`;
+                        iriToInternalId.set(iri, id);
+                        let classLabel = null, classIri = data.types.find(t => tempClasses.has(t));
+                        if(classIri) { classLabel = tempClasses.get(classIri).label; }
+                        elementsOnCanvas.push({
+                            id: id, type: 'instance',
+                            label: data.labels.length > 0 ? data.labels[0] : getLocalName(iri),
+                            iri: iri, classLabel: classLabel, classIri: classIri,
+                            x: Math.random() * 400 + 50, y: Math.random() * 300 + 50,
+                            connections: []
+                        });
+                    }
+                });
+                elementsOnCanvas.forEach(instance => {
+                    const subjectData = subjects.get(instance.iri);
+                    subjectData.connections.forEach(conn => {
+                        const targetInternalId = iriToInternalId.get(conn.objIri);
+                        if (targetInternalId) {
+                            const propData = tempProperties.get(conn.predIri);
+                            instance.connections.push({
+                                targetId: targetInternalId,
+                                propertyLabel: propData ? propData.label : getLocalName(conn.predIri),
+                                propertyIri: conn.predIri
+                            });
+                        }
+                    });
+                });
+                if (elementsOnCanvas.length > 0) placeholderText.style.display = 'none';
+                updateSidebar();
+                elementsOnCanvas.forEach(el => renderElement(el));
+                renderConnections(); // Render lines on load
+                updateMermaidCode();
+            }
+        });
+    } catch (parseError) {
+        alert("Error processing Turtle file. Check console for details.");
+        console.error(parseError);
+    }
+}
+
+
+// =================================================================
+// --- NEW: TURTLE GENERATION LOGIC ---
+// =================================================================
+
+/**
+ * Finds the best-matching prefix for a full IRI.
+ * Returns a "prefixed" name (e.g., "ex:Person") or the full IRI in brackets.
+ */
+function getPrefixedName(iri, usedPrefixes) {
+    // Check user-defined prefixes first (BaseIRI -> Prefix)
+    let bestBase = null;
+    for (const base of prefixMap.keys()) {
+        if (iri.startsWith(base)) {
+            if (bestBase === null || base.length > bestBase.length) {
+                bestBase = base;
+            }
+        }
+    }
+    if (bestBase) {
+        const prefix = prefixMap.get(bestBase);
+        usedPrefixes.set(prefix, bestBase); // Mark this prefix as used
+        return `${prefix}:${iri.substring(bestBase.length)}`;
+    }
+
+    // Check default prefixes (Prefix -> BaseIRI)
+    for (const [prefix, base] of defaultPrefixes.entries()) {
+        if (iri.startsWith(base)) {
+            // No need to add to usedPrefixes, they are defaults
+            return `${prefix}:${iri.substring(base.length)}`;
+        }
+    }
+    
+    // Fallback
+    return `<${iri}>`;
+}
+
+function generateTurtle() {
+    let turtleString = "";
+    const usedPrefixes = new Map(); // Map<Prefix, BaseIRI>
+    const usedClasses = new Map(); // Map<IRI, Label>
+    const usedProperties = new Map(); // Map<IRI, Label>
+
+    // 1. Collect all used TBox items and ABox data
+    const instances = []; // Will store formatted instance data
+    
+    elementsOnCanvas.forEach(inst => {
+        // Add instance class to TBox
+        if (inst.classIri) {
+            usedClasses.set(inst.classIri, inst.classLabel || getLocalName(inst.classIri));
+        }
+        
+        // Add all connection properties to TBox
+        inst.connections.forEach(conn => {
+            if (conn.propertyIri) {
+                usedProperties.set(conn.propertyIri, conn.propertyLabel || getLocalName(conn.propertyIri));
+            }
+        });
+        
+        // Store instance data for later
+        instances.push(inst);
+    });
+
+    // 2. Build Prefix strings
+    // We call getPrefixedName on all IRIs first to populate `usedPrefixes`
+    const allTBoxIRIs = [...usedClasses.keys(), ...usedProperties.keys()];
+    const allABoxIRIs = elementsOnCanvas.flatMap(inst => [inst.iri, inst.classIri, ...inst.connections.map(c => c.propertyIri)]);
+    
+    [...allTBoxIRIs, ...allABoxIRIs].forEach(iri => {
+        if (iri) getPrefixedName(iri, usedPrefixes); // This populates usedPrefixes
+    });
+
+    // Add default prefixes
+    defaultPrefixes.forEach((base, prefix) => {
+        turtleString += `@prefix ${prefix}: <${base}> .\n`;
+    });
+    // Add used custom prefixes
+    usedPrefixes.forEach((base, prefix) => {
+        turtleString += `@prefix ${prefix}: <${base}> .\n`;
+    });
+
+    // 3. Add Object Properties
+    turtleString += "\n#################################################################\n#     Object Properties\n#################################################################\n\n";
+    if (usedProperties.size === 0) turtleString += "# (No object properties used in graph)\n";
+    usedProperties.forEach((label, iri) => {
+        const prefixedName = getPrefixedName(iri, usedPrefixes);
+        turtleString += `${prefixedName}\n    rdf:type owl:ObjectProperty ;\n    rdfs:label "${label}"@en .\n\n`;
+    });
+
+    // 4. Add Classes
+    turtleString += "#################################################################\n#     Classes\n#################################################################\n\n";
+    if (usedClasses.size === 0) turtleString += "# (No classes used in graph)\n";
+    usedClasses.forEach((label, iri) => {
+        const prefixedName = getPrefixedName(iri, usedPrefixes);
+        turtleString += `${prefixedName}\n    rdf:type owl:Class ;\n    rdfs:label "${label}"@en .\n\n`;
+    });
+
+    // 5. Add Instances
+    turtleString += "#################################################################\n#     Instance Data\n#################################################################\n\n";
+    if (instances.length === 0) turtleString += "# (No instances in graph)\n";
+    
+    // Group connections by predicate
+    instances.forEach(inst => {
+        const instName = getPrefixedName(inst.iri, usedPrefixes);
+        const className = getPrefixedName(inst.classIri, usedPrefixes);
+        
+        turtleString += `${instName}\n    rdf:type ${className} ,\n             owl:NamedIndividual ;\n    rdfs:label "${inst.label}"@en`;
+
+        const props = new Map(); // Map<PropertyIRI, TargetIRIs[]>
+        inst.connections.forEach(conn => {
+            if (conn.propertyIri) {
+                if (!props.has(conn.propertyIri)) {
+                    props.set(conn.propertyIri, []);
+                }
+                const targetInst = elementsOnCanvas.find(el => el.id === conn.targetId);
+                if (targetInst) {
+                    props.get(conn.propertyIri).push(getPrefixedName(targetInst.iri, usedPrefixes));
+                }
+            }
+        });
+
+        if (props.size > 0) {
+            turtleString += " ;\n";
+            let propCount = 0;
+            props.forEach((targets, propIri) => {
+                const propName = getPrefixedName(propIri, usedPrefixes);
+                const targetList = targets.join(" ,\n                 ");
+                turtleString += `    ${propName} ${targetList}`;
+                
+                propCount++;
+                if (propCount < props.size) {
+                    turtleString += " ;\n";
+                }
+            });
+        }
+        turtleString += " .\n\n";
+    });
+
+    turtleOutput.value = turtleString;
+    downloadTurtleBtn.style.display = 'inline-block';
+}
+
+function downloadTurtle() {
+    const text = turtleOutput.value;
+    if (!text) {
+        alert("Please generate the Turtle file first.");
+        return;
+    }
+    const blob = new Blob([text], { type: 'text/turtle' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'graph.ttl';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+}
+
+
+// =================================================================
+// --- GLOBAL EVENT LISTENERS ---
+// =================================================================
+
+function clearAll() {
+    ontologyClasses = []; ontologyProperties = [];
+    elementsOnCanvas = [];
+    canvasViewport.querySelectorAll('.canvas-element').forEach(el => el.remove());
+
+    prefixMap.clear(); // Clear custom prefixes
+    canvas.innerHTML = `<h2>Instance Graph (ABox)</h2><svg id="svgCanvas" class="svg-canvas"></svg><p class="placeholder">Drag an "Instance" here to start.</p>`;
+    placeholderText.style.display = 'block';
+        scale = 1;
+    translateX = 0;
+    translateY = 0;
+    updateTransform();
+    svgCanvas.innerHTML = '';
+    elementCounter = 0; selectedElement = null; connectionSource = null; currentConnection = null;
+    updateSidebar();
+    mermaidCodeOutput.textContent = 'graph TD;';
+    mermaidRenderArea.innerHTML = 'graph TD;';
+    turtleOutput.value = '';
+    downloadTurtleBtn.style.display = 'none';
+
+}
+
+// --- NEW: Pan and Zoom Listeners ---
+canvasWindow.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const zoomSpeed = 0.1;
+    const minScale = 0.2;
+    const maxScale = 3.0;
+    
+    const rect = canvasWindow.getBoundingClientRect();
+    // Mouse position relative to canvasWindow
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    
+    // Mouse position *in the viewport* (world coords)
+    const worldX = (mouseX - translateX) / scale;
+    const worldY = (mouseY - translateY) / scale;
+    
+    // Calculate new scale
+    const delta = -e.deltaY * (zoomSpeed / 100);
+    let newScale = scale + delta;
+    newScale = Math.max(minScale, Math.min(maxScale, newScale));
+    
+    // Calculate new translation to keep mouse position fixed ("zoom to cursor")
+    translateX = mouseX - worldX * newScale;
+    translateY = mouseY - worldY * newScale;
+
+    scale = newScale;
+    updateTransform();
+});
+
+canvasWindow.addEventListener('mousedown', (e) => {
+    // Don't pan if clicking on a node, connector, or hitbox
+    if (e.target.closest('.canvas-element, .connection-hitbox, .connector')) {
+        return;
+    }
+    // Don't pan if right-clicking
+    if (e.button !== 0) return; 
+
+    isPanning = true;
+    canvasViewport.classList.add('panning');
+});
+
+canvasWindow.addEventListener('mousemove', (e) => {
+    if (!isPanning) return;
+    
+    // We must check if we are *not* dragging an element
+    // The 'isDragging' check in makeCanvasElementDraggable handles this,
+    // but this check is for panning the canvas itself.
+    // The `isPanning` flag is sufficient.
+    
+    translateX += e.movementX;
+    translateY += e.movementY;
+    updateTransform();
+});
+
+canvasWindow.addEventListener('mouseup', () => {
+    isPanning = false;
+    canvasViewport.classList.remove('panning');
+});
+
+canvasWindow.addEventListener('mouseleave', () => {
+    // Stop panning if mouse leaves window
+    isPanning = false;
+    canvasViewport.classList.remove('panning');
+});
+
+// --- Sidebar Buttons ---
+addClassBtn.addEventListener('click', () => openTboxModal('class'));
+addPropertyBtn.addEventListener('click', () => openTboxModal('property'));
+fileUploader.addEventListener('change', handleFileLoad);
+clearCanvasButton.addEventListener('click', () => {
+    if (confirm('Are you sure you want to clear all instances and ontology definitions?')) {
+        clearAll();
+    }
+});
+
+// --- Instance Modal ---
+savePropertiesButton.addEventListener('click', saveProperties);
+elementModalClose.addEventListener('click', closeModal);
+
+// --- Connection Modal ---
+saveConnectionButton.addEventListener('click', saveConnectionProperties);
+connectionModalClose.addEventListener('click', closeConnectionModal);
+reverseConnectionButton.addEventListener('click', reverseConnection);
+deleteConnectionButton.addEventListener('click', deleteConnection);
+
+// --- TBox Modal ---
+saveTboxItem.addEventListener('click', saveTboxItemLogic);
+tboxModalClose.addEventListener('click', closeTboxModal);
+tboxBaseIRI.addEventListener('blur', checkPrefix); // Check for prefix on blur
+tboxPrefix.addEventListener('blur', updatePrefixMap); // Update map on blur
+tboxBaseIRI.addEventListener('input', updateFullIRI);
+tboxSuffix.addEventListener('input', updateFullIRI);
+tboxLabel.addEventListener('input', () => { // Auto-fill suffix from label
+    if (tboxSuffix.value === '' || tboxSuffix.value === tboxLabel.value.slice(0, -1)) {
+        tboxSuffix.value = tboxLabel.value.replace(/\s+/g, ''); // Remove spaces
+        updateFullIRI();
+    }
+});
+
+// --- Output Buttons ---
+//delete renderMermaidButton.addEventListener('click', renderMermaidDiagram);
+generateTurtleBtn.addEventListener('click', generateTurtle);
+downloadTurtleBtn.addEventListener('click', downloadTurtle);
+
+// --- Global Clicks ---
+window.addEventListener('click', (event) => {
+    if (event.target === elementModal) closeModal();
+    if (event.target === connectionModal) closeConnectionModal();
+    if (event.target === tboxModal) closeTboxModal();
+});
+canvasWindow.addEventListener('click', (e) => {
+    // Check for clicks on the window or viewport (background)
+    if (e.target === canvasWindow || e.target === canvasViewport) {
+        document.querySelectorAll('.canvas-element.selected').forEach(el => el.classList.remove('selected'));
+        selectedElement = null;
+    }
+});
+
+// --- DRAG/DROP LISTENERS (UPDATE) ---
+canvasWindow.addEventListener('dragover', (e) => e.preventDefault());
+
+canvasWindow.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (draggedItem && draggedItem.dataset.type === 'instance') {
+        // Convert screen drop coords to world coords
+        const { x, y } = getScreenToWorldCoords(e.clientX, e.clientY);
+        createElementOnCanvas(x, y);
+        draggedItem = null;
+    }
+});
+
+// --- Initial Load ---
+updateSidebar();
+updateTransform(); // NEW: Apply initial transform
+    </script>
+</body>
+
+</html>
