@@ -34,6 +34,12 @@ const defaultPrefixes = new Map([
 let selectedElement = null;
 let currentConnection = null;
 let currentTboxType = 'class'; // 'class' or 'property'
+// Track if an element is being dragged (global) so we don't mistakenly
+// interpret mouseup/clicks as modal backdrop clicks.
+let isElementDragging = false;
+// Track if the last mousedown started inside a modal content area. If so,
+// don't close the modal on the following click even if the click ends on the backdrop.
+let mouseDownInsideModalContent = false;
 
 // --- RDF/N3 Constants ---
 const { DataFactory, Parser } = N3;
@@ -289,38 +295,60 @@ el.addEventListener('click', (e) => {
     });
 }
 function makeCanvasElementDraggable(el, elementData) {
-    let isDragging = false, offsetX, offsetY;
+    // We'll track drag using initial screen/world coordinates for consistent
+    // behavior across zoom levels.
+    let isDragging = false;
+    let dragStartScreen = { x: 0, y: 0 };
+    let dragStartWorld = { x: 0, y: 0 };
+
     el.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return; // only left button
         if (e.target.classList.contains('connector')) return;
         if (isDrawingConnection) return; // Don't drag if connecting
 
-        isDragging = true; 
+        isDragging = true;
+        isElementDragging = true;
         selectElement(elementData);
-        el.style.cursor = 'grabbing'; 
+        el.style.cursor = 'grabbing';
         el.style.zIndex = 20;
+
+        // Record starting positions
+        dragStartScreen = { x: e.clientX, y: e.clientY };
+        dragStartWorld = { x: elementData.x, y: elementData.y };
+
+        // Prevent text selection while dragging
+        e.preventDefault();
     });
 
-    // Listen on the WINDOW now
-    canvasWindow.addEventListener('mousemove', (e) => { 
+    // Listen on the WINDOW now for smooth dragging even when leaving the element
+    canvasWindow.addEventListener('mousemove', (e) => {
         if (!isDragging) return;
-        
-        // Scale mouse movement by the current zoom level
-        elementData.x += e.movementX / scale;
-        elementData.y += e.movementY / scale;
-        
+
+        // Compute world delta from screen movement (accounts for zoom)
+        const dxScreen = e.clientX - dragStartScreen.x;
+        const dyScreen = e.clientY - dragStartScreen.y;
+        const dxWorld = dxScreen / scale;
+        const dyWorld = dyScreen / scale;
+
+        elementData.x = dragStartWorld.x + dxWorld;
+        elementData.y = dragStartWorld.y + dyWorld;
+
         el.style.left = `${elementData.x}px`;
         el.style.top = `${elementData.y}px`;
         updateConnectionsForElement(elementData.id);
     });
 
     // Listen on the WINDOW now
-    canvasWindow.addEventListener('mouseup', () => { 
+    canvasWindow.addEventListener('mouseup', () => {
         if (isDragging) {
-            isDragging = false; 
-            el.style.cursor = 'move'; 
+            isDragging = false;
+            isElementDragging = false;
+            el.style.cursor = 'move';
             el.style.zIndex = 10;
             updateMermaidCode();
         }
+        // ensure global flag is cleared even if mouseup comes after some other event
+        isElementDragging = false;
     });
 }
 function selectElement(elementData) {
@@ -359,10 +387,13 @@ function startDrawingConnection(elementData, elementDom, e) {
     const { x, y } = getScreenToWorldCoords(e.clientX, e.clientY); // World coords
 
     tempConnectionLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    tempConnectionLine.setAttribute('x1', startPos.x);
-    tempConnectionLine.setAttribute('y1', startPos.y);
-    tempConnectionLine.setAttribute('x2', x);
-    tempConnectionLine.setAttribute('y2', y);
+    // Convert world coords to SVG-local coords (svg may be offset)
+    const svgLeft = parseFloat(svgCanvas.style.left) || 0;
+    const svgTop = parseFloat(svgCanvas.style.top) || 0;
+    tempConnectionLine.setAttribute('x1', startPos.x - svgLeft);
+    tempConnectionLine.setAttribute('y1', startPos.y - svgTop);
+    tempConnectionLine.setAttribute('x2', x - svgLeft);
+    tempConnectionLine.setAttribute('y2', y - svgTop);
     tempConnectionLine.setAttribute('class', 'temp-connection-line');
     
     // IMPORTANT: Append to svgCanvas, not viewport
@@ -376,8 +407,10 @@ function startDrawingConnection(elementData, elementDom, e) {
 function drawConnectionLine(e) {
     if (!isDrawingConnection || !tempConnectionLine) return;
     const { x, y } = getScreenToWorldCoords(e.clientX, e.clientY); // World coords
-    tempConnectionLine.setAttribute('x2', x);
-    tempConnectionLine.setAttribute('y2', y);
+    const svgLeft = parseFloat(svgCanvas.style.left) || 0;
+    const svgTop = parseFloat(svgCanvas.style.top) || 0;
+    tempConnectionLine.setAttribute('x2', x - svgLeft);
+    tempConnectionLine.setAttribute('y2', y - svgTop);
 }
 
 function stopDrawingConnection(e) {
@@ -420,34 +453,91 @@ function addConnection(sourceId, targetId) {
     renderConnections(); updateMermaidCode();
 }
 function renderConnections() {
+    // Prepare SVG drawing surface and ensure it covers the full world bounds
     svgCanvas.innerHTML = '';
     const portCounts = new Map();
-    elementsOnCanvas.forEach(sourceEl => {
-        sourceEl.connections.forEach(conn => {
-            const targetEl = elementsOnCanvas.find(el => el.id === conn.targetId);
-            if (targetEl) {
-                const sourceCenter = getElementCenter(sourceEl), targetCenter = getElementCenter(targetEl);
-                const dx = targetCenter.x - sourceCenter.x, dy = targetCenter.y - sourceCenter.y;
-                const sourceSide = getOptimalSide(dx, dy), targetSide = getOptimalSide(-dx, -dy);
-                const sourceKey = `${sourceEl.id}-${sourceSide}`, sourceIndex = portCounts.get(sourceKey) || 0;
-                portCounts.set(sourceKey, sourceIndex + 1);
-                const sourcePos = getPortPosition(sourceEl, sourceSide, sourceIndex);
-                const targetKey = `${targetEl.id}-${targetSide}`, targetIndex = portCounts.get(targetKey) || 0;
-                portCounts.set(targetKey, targetIndex + 1);
-                const targetPos = getPortPosition(targetEl, targetSide, targetIndex);
-                const pathData = `M ${sourcePos.x} ${sourcePos.y} L ${targetPos.x} ${targetPos.y}`;
-                const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                line.setAttribute('d', pathData); line.setAttribute('class', 'connection-line');
-                svgCanvas.appendChild(line);
-                const hitbox = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                hitbox.setAttribute('d', pathData); hitbox.setAttribute('class', 'connection-hitbox');
-                hitbox.addEventListener('click', () => openConnModal(sourceEl.id, targetEl.id));
-                hitbox.addEventListener('mouseover', () => line.classList.add('hovered'));
-                hitbox.addEventListener('mouseout', () => line.classList.remove('hovered'));
-                svgCanvas.appendChild(hitbox);
-            }
-        });
+
+    // Compute bounding box of all elements (including their DOM sizes)
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    elementsOnCanvas.forEach(el => {
+        const dom = document.querySelector(`.canvas-element[data-id="${el.id}"]`);
+        if (!dom) return;
+        const left = el.x;
+        const top = el.y;
+        const right = left + dom.offsetWidth;
+        const bottom = top + dom.offsetHeight;
+        if (left < minX) minX = left;
+        if (top < minY) minY = top;
+        if (right > maxX) maxX = right;
+        if (bottom > maxY) maxY = bottom;
     });
+
+    // If there are no elements, size SVG to the viewport to avoid visual glitches
+    if (minX === Infinity) {
+        svgCanvas.style.left = '0px';
+        svgCanvas.style.top = '0px';
+        svgCanvas.style.width = canvasViewport.offsetWidth + 'px';
+        svgCanvas.style.height = canvasViewport.offsetHeight + 'px';
+        svgCanvas.setAttribute('viewBox', `0 0 ${canvasViewport.offsetWidth} ${canvasViewport.offsetHeight}`);
+        svgCanvas.setAttribute('preserveAspectRatio', 'none');
+    } else {
+        const margin = 80; // extra space to ensure lines/arrowheads aren't clipped
+        const svgLeft = Math.floor(minX - margin);
+        const svgTop = Math.floor(minY - margin);
+        const svgWidth = Math.ceil((maxX - minX) + margin * 2);
+        const svgHeight = Math.ceil((maxY - minY) + margin * 2);
+
+    // Position and size the SVG so it covers the world-area occupied by elements
+    svgCanvas.style.left = svgLeft + 'px';
+    svgCanvas.style.top = svgTop + 'px';
+    svgCanvas.style.width = svgWidth + 'px';
+    svgCanvas.style.height = svgHeight + 'px';
+    svgCanvas.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+    svgCanvas.setAttribute('preserveAspectRatio', 'none');
+
+        // Helper to convert world coords to SVG-local coords
+        const toSvgX = (x) => x - svgLeft;
+        const toSvgY = (y) => y - svgTop;
+
+        // Draw connections using SVG-local coordinates
+        elementsOnCanvas.forEach(sourceEl => {
+            sourceEl.connections.forEach(conn => {
+                const targetEl = elementsOnCanvas.find(e => e.id === conn.targetId);
+                if (targetEl) {
+                    const sourceCenter = getElementCenter(sourceEl), targetCenter = getElementCenter(targetEl);
+                    const dx = targetCenter.x - sourceCenter.x, dy = targetCenter.y - sourceCenter.y;
+                    const sourceSide = getOptimalSide(dx, dy), targetSide = getOptimalSide(-dx, -dy);
+                    const sourceKey = `${sourceEl.id}-${sourceSide}`, sourceIndex = portCounts.get(sourceKey) || 0;
+                    portCounts.set(sourceKey, sourceIndex + 1);
+                    const sourcePos = getPortPosition(sourceEl, sourceSide, sourceIndex);
+                    const targetKey = `${targetEl.id}-${targetSide}`, targetIndex = portCounts.get(targetKey) || 0;
+                    portCounts.set(targetKey, targetIndex + 1);
+                    const targetPos = getPortPosition(targetEl, targetSide, targetIndex);
+
+                    const sx = toSvgX(sourcePos.x);
+                    const sy = toSvgY(sourcePos.y);
+                    const tx = toSvgX(targetPos.x);
+                    const ty = toSvgY(targetPos.y);
+
+                    const pathData = `M ${sx} ${sy} L ${tx} ${ty}`;
+                    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    line.setAttribute('d', pathData);
+                    line.setAttribute('class', 'connection-line');
+                    svgCanvas.appendChild(line);
+                    const hitbox = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    hitbox.setAttribute('d', pathData);
+                    hitbox.setAttribute('class', 'connection-hitbox');
+                    hitbox.addEventListener('click', () => openConnModal(sourceEl.id, targetEl.id));
+                    hitbox.addEventListener('mouseover', () => line.classList.add('hovered'));
+                    hitbox.addEventListener('mouseout', () => line.classList.remove('hovered'));
+                    svgCanvas.appendChild(hitbox);
+                }
+            });
+        });
+        return;
+    }
+
+    // If we reached here, there were no elements; nothing more to draw.
 }
 function updateConnectionsForElement(elementId) { renderConnections(); }
 function getElementCenter(elementData) {
@@ -1054,9 +1144,27 @@ downloadTurtleBtn.addEventListener('click', downloadTurtle);
 
 // --- Global Clicks ---
 window.addEventListener('click', (event) => {
+    // If a drag is in progress, ignore backdrop clicks that originate from
+    // that drag (this prevents accidental modal close when releasing mouse
+    // outside the modal after dragging).
+    if (isElementDragging || isDrawingConnection) return;
+
+    // If the mousedown began inside modal content, treat this as an
+    // intentional interaction with the modal and do not close it on click.
+    if (mouseDownInsideModalContent) {
+        mouseDownInsideModalContent = false;
+        return;
+    }
+
     if (event.target === elementModal) closeModal();
     if (event.target === connectionModal) closeConnectionModal();
     if (event.target === tboxModal) closeTboxModal();
+});
+
+// Track where mousedown started so we don't close modals when the user
+// starts an interaction inside the modal content and finishes outside it.
+window.addEventListener('mousedown', (e) => {
+    mouseDownInsideModalContent = !!e.target.closest('.modal-content');
 });
 canvasWindow.addEventListener('click', (e) => {
     // Check for clicks on the window or viewport (background)
